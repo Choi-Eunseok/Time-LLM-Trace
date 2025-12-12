@@ -11,8 +11,8 @@ from layers.StandardNorm import Normalize
 
 transformers.logging.set_verbosity_error()
 
-llama_local_path = "./model_cache/llama-7b"
-gpt2_local_path = "./model_cache/gpt2"
+llama_local_path = "/local_datasets/Time-LLM-Trace/model_cache/llama-7b"
+gpt2_local_path  = "/local_datasets/Time-LLM-Trace/model_cache/gpt2"
 
 class FlattenHead(nn.Module):
     def __init__(self, n_vars, nf, target_window, head_dropout=0):

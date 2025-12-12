@@ -150,8 +150,13 @@ def _save_numpy_and_plots(args, save_dir, all_hist, all_pred, all_true, accelera
         H = gt.shape[0]
         plt.figure(figsize=(10, 4))
         plt.plot(range(T), h, label='History')
-        plt.plot(range(T, T+H), gt, label='GT(future)')
-        plt.plot(range(T, T+H), pd, '--', label='Pred(future)')
+        # If horizon is a single step, draw markers so the single future point is visible
+        if H == 1:
+            plt.plot(range(T, T+H), gt, 'o-', label='GT(future)', markersize=6)
+            plt.plot(range(T, T+H), pd, 'o--', label='Pred(future)', markersize=6)
+        else:
+            plt.plot(range(T, T+H), gt, label='GT(future)')
+            plt.plot(range(T, T+H), pd, '--', label='Pred(future)')
         plt.axvline(T-0.5, color='gray', alpha=0.4)
         plt.title(f'Sample {i} (ch={ch})  T={T}, H={H}')
         plt.xlabel('time step'); plt.ylabel('value'); plt.legend(); plt.tight_layout()
@@ -168,8 +173,12 @@ def _save_numpy_and_plots(args, save_dir, all_hist, all_pred, all_true, accelera
         ax = plt.subplot(rows, cols, i+1)
         gt = all_true[i, :, ch]
         pd = all_pred[i, :, ch]
-        ax.plot(range(H), gt, label='GT')
-        ax.plot(range(H), pd, '--', label='Pred')
+        if H == 1:
+            ax.plot(range(H), gt, 'o-', label='GT', markersize=5)
+            ax.plot(range(H), pd, 'o--', label='Pred', markersize=5)
+        else:
+            ax.plot(range(H), gt, label='GT')
+            ax.plot(range(H), pd, '--', label='Pred')
         ax.set_title(f'Sample {i}')
         if i == 0:
             ax.legend()
@@ -327,23 +336,25 @@ def main():
         if args.debug_samples > 0:
             from torch.utils.data import Subset, DataLoader
             tN = min(args.debug_samples, len(train_data))
-            vN = min(args.debug_samples, len(vali_data))
-            teN = min(args.debug_samples, len(test_data))
+            # vN = min(args.debug_samples, len(vali_data))
+            # teN = min(args.debug_samples, len(test_data))
             train_data = Subset(train_data, list(range(tN)))
-            vali_data = Subset(vali_data, list(range(vN)))
-            test_data = Subset(test_data, list(range(teN)))
+            # vali_data = Subset(vali_data, list(range(vN)))
+            # test_data = Subset(test_data, list(range(teN)))
             # Rebuild loaders with small batch sizes (cap by subset size)
             train_loader = DataLoader(train_data, batch_size=min(args.batch_size, tN), shuffle=True, num_workers=args.num_workers, drop_last=False)
-            vali_loader = DataLoader(vali_data, batch_size=min(args.eval_batch_size, vN), shuffle=False, num_workers=args.num_workers, drop_last=False)
-            test_loader = DataLoader(test_data, batch_size=min(args.eval_batch_size, teN), shuffle=False, num_workers=args.num_workers, drop_last=False)
+            # vali_loader = DataLoader(vali_data, batch_size=min(args.eval_batch_size, vN), shuffle=False, num_workers=args.num_workers, drop_last=False)
+            # test_loader = DataLoader(test_data, batch_size=min(args.eval_batch_size, teN), shuffle=False, num_workers=args.num_workers, drop_last=False)
             if accelerator.is_local_main_process:
-                accelerator.print(f"[Debug] Subset activated: train={tN} val={vN} test={teN}")
+                # accelerator.print(f"[Debug] Subset activated: train={tN} val={vN} test={teN}")
+                accelerator.print(f"[Debug] Subset activated: train={tN}")
 
-        # Auto-set enc_in/dec_in/c_out from dataset (handles covariates automatically)
         if hasattr(train_data, 'enc_in'):
-            args.enc_in = getattr(train_data, 'enc_in', args.enc_in)
+            args.enc_in = train_data.enc_in
             args.dec_in = args.enc_in
-            args.c_out = args.enc_in
+
+        if hasattr(train_data, 'c_out'):
+            args.c_out = train_data.c_out
 
         if args.model == 'Autoformer':
             model = Autoformer.Model(args).float()
@@ -418,7 +429,18 @@ def main():
                             cls_pred = outputs[:, :, 1]
                             cls_true = batch_y[:, :, 1]
                             loss_reg = criterion(mem_pred, mem_true)
-                            loss_cls = nn.BCEWithLogitsLoss()(cls_pred, cls_true)
+
+                            # 자동으로 현재 배치에서 fail 비율 계산
+                            fail_ratio = cls_true.mean().item()
+                            # fail_ratio가 0 또는 1이면 pos_weight 계산이 불가능하므로 예외 처리
+                            if fail_ratio == 0:
+                                pos_weight = torch.tensor([1.0]).to(cls_pred.device)
+                            elif fail_ratio == 1:
+                                pos_weight = torch.tensor([1.0]).to(cls_pred.device)
+                            else:
+                                pos_weight = torch.tensor([(1 - fail_ratio) / fail_ratio]).to(cls_pred.device)
+                            loss_cls = nn.BCEWithLogitsLoss(pos_weight=pos_weight)(cls_pred, cls_true)
+                            
                             loss = loss_reg + args.cls_loss_weight * loss_cls
                         else:
                             loss = criterion(outputs, batch_y)
@@ -438,7 +460,18 @@ def main():
                         cls_pred = outputs[:, :, 1]
                         cls_true = batch_y[:, :, 1]
                         loss_reg = criterion(mem_pred, mem_true)
-                        loss_cls = nn.BCEWithLogitsLoss()(cls_pred, cls_true)
+
+                        # 자동으로 현재 배치에서 fail 비율 계산
+                        fail_ratio = cls_true.mean().item()
+                        # fail_ratio가 0 또는 1이면 pos_weight 계산이 불가능하므로 예외 처리
+                        if fail_ratio == 0:
+                            pos_weight = torch.tensor([1.0]).to(cls_pred.device)
+                        elif fail_ratio == 1:
+                            pos_weight = torch.tensor([1.0]).to(cls_pred.device)
+                        else:
+                            pos_weight = torch.tensor([(1 - fail_ratio) / fail_ratio]).to(cls_pred.device)
+                        loss_cls = nn.BCEWithLogitsLoss(pos_weight=pos_weight)(cls_pred, cls_true)
+                        
                         loss = loss_reg + args.cls_loss_weight * loss_cls
                     else:
                         loss = criterion(outputs, batch_y)

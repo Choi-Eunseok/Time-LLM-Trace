@@ -189,7 +189,7 @@ def vali(args, accelerator, model, vali_data, vali_loader, criterion, mae_metric
                 loss_reg = criterion(mem_pred, mem_true)
                 loss_cls = bce(cls_pred, cls_true)
                 loss = loss_reg + args.cls_loss_weight * loss_cls
-                mae_loss = mae_metric(mem_pred, mem_true)
+                mae_loss = mae_metric(mem_pred * 100, mem_true * 100)
                 # accuracy with 0.5 threshold
                 cls_prob = torch.sigmoid(cls_pred)
                 cls_hat = (cls_prob >= 0.5).float()

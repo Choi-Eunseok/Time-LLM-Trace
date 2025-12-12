@@ -138,8 +138,8 @@ def run_inference(args, model, test_data, test_loader, device):
 def compute_metrics(args, all_true, all_pred):
     metrics = {}
     # Regression channel index 0
-    reg_pred = all_pred[:, :, 0]
-    reg_true = all_true[:, :, 0]
+    reg_pred = all_pred[:, :, 0] * 100
+    reg_true = all_true[:, :, 0] * 100
     mse = float(np.mean((reg_pred - reg_true) ** 2))
     mae = float(np.mean(np.abs(reg_pred - reg_true)))
     rmse = float(math.sqrt(mse))
